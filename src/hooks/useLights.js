@@ -1,24 +1,30 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { GenericComponentClient } from '@viamrobotics/sdk';
+import { GenericComponentClient, SwitchClient } from '@viamrobotics/sdk';
 import { callWithRetry } from './callWithRetry';
 import { usePolling } from './usePolling';
 import { handleRpcError } from '../lib/connectionHealth';
 
-export function useLights(client, lightNames) {
+// plugNames ⊆ lightNames: on/off plugs (viam:zigbee2mqtt:switch) that speak the
+// same do_command verbs as bulbs but live behind the switch API.
+export function useLights(client, lightNames, plugNames) {
   const namesKey = useMemo(() => (lightNames || []).join('\n'), [lightNames]);
   const names = useMemo(() => (namesKey ? namesKey.split('\n') : []), [namesKey]);
+  const plugsKey = useMemo(() => (plugNames || []).join('\n'), [plugNames]);
+  const plugs = useMemo(() => new Set(plugsKey ? plugsKey.split('\n') : []), [plugsKey]);
 
   const clientsRef = useRef({});
   const clients = useMemo(() => {
     const next = {};
     if (client) {
       for (const name of names) {
-        next[name] = clientsRef.current[name] || new GenericComponentClient(client, name);
+        const Client = plugs.has(name) ? SwitchClient : GenericComponentClient;
+        const cached = clientsRef.current[name];
+        next[name] = cached instanceof Client ? cached : new Client(client, name);
       }
     }
     clientsRef.current = next;
     return next;
-  }, [client, names]);
+  }, [client, names, plugs]);
 
   const [bulbs, setBulbs] = useState({});
   const [loading, setLoading] = useState(true);
@@ -106,6 +112,7 @@ export function useLights(client, lightNames) {
   return {
     bulbs,
     names,
+    plugs,
     loading,
     busy,
     refresh: refreshAll,

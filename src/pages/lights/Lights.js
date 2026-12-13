@@ -6,6 +6,8 @@ import BottomTabBar from '../../components/BottomTabBar';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import ScheduleRow from './ScheduleRow';
 import ScheduleForm from './ScheduleForm';
+import PlugScheduleRow from './PlugScheduleRow';
+import PlugScheduleForm from './PlugScheduleForm';
 import { ctToSwatch, formatTime12h } from './helpers';
 import './Lights.css';
 
@@ -159,6 +161,38 @@ function BulbPanel({ name, bulb, busy, onSet, onPreset }) {
   );
 }
 
+function PlugPanel({ name, plug, busy, onSet }) {
+  const state = plug?.readings?.state;
+  const on = state === 'ON';
+  const offline = plug?.mqtt_connected === false;
+
+  return (
+    <div className="lights__block">
+      <div className="lights-state">
+        <div className="lights-state__swatch" style={{ background: ctToSwatch(2700, 100, on) }} />
+        <div className="lights-state__meta">
+          <div className="lights-state__stat">{state ? (on ? 'On' : 'Off') : '—'}</div>
+          <div className="lights-state__sub">{offline ? 'broker offline' : 'smart plug'}</div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          disabled={!!busy || !state || offline}
+          className={'lights-sw' + (on ? '' : ' lights-sw--off')}
+          onClick={() => onSet({ on: !on })}
+          aria-label={`Turn ${on ? 'off' : 'on'} ${name}`}
+        />
+      </div>
+    </div>
+  );
+}
+
+function plugHealth(plug) {
+  if (!plug) return 'loading';
+  return plug.mqtt_connected === false ? 'broker offline' : 'ok';
+}
+
 function warmth(k) {
   if (k <= 2700) return 'warm white';
   if (k <= 3500) return 'soft white';
@@ -178,7 +212,8 @@ export default function LightsPage() {
     loading: connectionLoading,
     lights,
   } = ctx;
-  const lightsStillProbing = lightNames.length === 0 && pendingProbes && pendingProbes.generic > 0;
+  const lightsStillProbing = lightNames.length === 0
+    && pendingProbes && (pendingProbes.generic > 0 || pendingProbes.switch > 0);
 
   const [activeIdx, setActiveIdx] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
@@ -216,8 +251,9 @@ export default function LightsPage() {
             <h1 className="lights__title">Lights</h1>
             <p>No lights configured on this machine.</p>
             <p className="lights__hint">
-              Pair a Zigbee bulb in zigbee2mqtt and add a
-              {' '}<code>viam:zigbee2mqtt:light</code>{' '}
+              Pair a Zigbee bulb or plug in zigbee2mqtt and add a
+              {' '}<code>viam:zigbee2mqtt:light</code>{' '}or{' '}
+              <code>viam:zigbee2mqtt:switch</code>{' '}
               component to this part.
             </p>
           </div>
@@ -230,6 +266,7 @@ export default function LightsPage() {
   const idx = Math.min(activeIdx, lightNames.length - 1);
   const activeName = lightNames[idx];
   const activeBulb = lights.bulbs[activeName];
+  const activeIsPlug = !!lights.plugs?.has(activeName);
   const busy = !!lights.busy?.[activeName];
   const others = lightNames.filter((_, i) => i !== idx).map((n) => ({ name: n, bulb: lights.bulbs[n] }));
   const schedules = Array.isArray(activeBulb?.schedules) ? activeBulb.schedules : [];
@@ -307,13 +344,17 @@ export default function LightsPage() {
               <div className="lights__banner">{activeBulb.message}</div>
             )}
 
-            <BulbPanel
-              name={activeName}
-              bulb={activeBulb}
-              busy={busy}
-              onSet={handleSet}
-              onPreset={handlePreset}
-            />
+            {activeIsPlug ? (
+              <PlugPanel name={activeName} plug={activeBulb} busy={busy} onSet={handleSet} />
+            ) : (
+              <BulbPanel
+                name={activeName}
+                bulb={activeBulb}
+                busy={busy}
+                onSet={handleSet}
+                onPreset={handlePreset}
+              />
+            )}
           </div>
 
           <div className="lights__right">
@@ -321,17 +362,31 @@ export default function LightsPage() {
             {schedules.length === 0 && !addOpen && (
               <p className="lights-empty">No schedules yet.</p>
             )}
-            {schedules.map((s) => (
-              <ScheduleRow
-                key={s.id}
-                schedule={s}
-                busy={busy}
-                onSave={handleModifySchedule}
-                onDelete={handleDeleteSchedule}
-                onToggleEnabled={handleToggleSchedule}
-              />
-            ))}
-            {addOpen ? (
+            {schedules.map((s) => {
+              const Row = activeIsPlug ? PlugScheduleRow : ScheduleRow;
+              return (
+                <Row
+                  key={s.id}
+                  schedule={s}
+                  busy={busy}
+                  onSave={handleModifySchedule}
+                  onDelete={handleDeleteSchedule}
+                  onToggleEnabled={handleToggleSchedule}
+                />
+              );
+            })}
+            {addOpen && activeIsPlug && (
+              <div className="lights-row__expanded">
+                <PlugScheduleForm
+                  initial={{ time: '17:00', action: 'on', days_of_week: [], enabled: true }}
+                  busy={busy}
+                  submitLabel="Add"
+                  onSubmit={handleAddSchedule}
+                  onCancel={() => setAddOpen(false)}
+                />
+              </div>
+            )}
+            {addOpen && !activeIsPlug && (
               <div className="lights-row__expanded">
                 <ScheduleForm
                   initial={{
@@ -351,7 +406,8 @@ export default function LightsPage() {
                   onCancel={() => setAddOpen(false)}
                 />
               </div>
-            ) : (
+            )}
+            {!addOpen && (
               <button
                 type="button"
                 className="lights-row__act--add"
@@ -367,10 +423,14 @@ export default function LightsPage() {
                 <p className="lights__sect lights__sect--spaced">Other lights</p>
                 {others.map(({ name, bulb }) => {
                   const nOn = bulb?.readings?.state === 'ON';
-                  const unhealthy = bulb?.health && bulb.health !== 'ok';
-                  const sub = unhealthy
-                    ? bulb.message
-                    : (nOn ? `on · ${Math.round(bulb?.readings?.brightness_pct ?? 0)}%` : 'off');
+                  const isPlug = lights.plugs?.has(name);
+                  const unhealthy = isPlug
+                    ? plugHealth(bulb) !== 'ok'
+                    : bulb?.health && bulb.health !== 'ok';
+                  let sub;
+                  if (unhealthy) sub = isPlug ? plugHealth(bulb) : bulb.message;
+                  else if (!nOn) sub = 'off';
+                  else sub = isPlug ? 'on' : `on · ${Math.round(bulb?.readings?.brightness_pct ?? 0)}%`;
                   return (
                     <div
                       key={name}
@@ -406,15 +466,17 @@ export default function LightsPage() {
             <p className="lights__sect lights__sect--spaced">Connection</p>
             {lightNames.map((n) => {
               const b = lights.bulbs[n];
-              const h = b?.health || 'loading';
+              const isPlug = lights.plugs?.has(n);
+              const h = isPlug ? plugHealth(b) : (b?.health || 'loading');
               const okish = h === 'ok';
+              let sb = 'waiting for first state';
+              if (isPlug && b?.readings?.state) sb = `plug is ${b.readings.state.toLowerCase()}`;
+              else if (!isPlug && b?.last_state_at) sb = `last state ${formatTime12h(b.last_state_at)}`;
               return (
                 <div key={n} className={'lights-conn' + (!okish ? ' lights-conn--dim' : '')}>
                   <div className="lights-conn__tx">
                     <div className="lights-conn__nm">{n}</div>
-                    <div className="lights-conn__sb">
-                      {b?.last_state_at ? `last state ${formatTime12h(b.last_state_at)}` : 'waiting for first state'}
-                    </div>
+                    <div className="lights-conn__sb">{sb}</div>
                   </div>
                   <span className="lights-conn__status">{okish ? 'ok' : (b?.message || h)}</span>
                 </div>

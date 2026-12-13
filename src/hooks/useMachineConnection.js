@@ -3,6 +3,7 @@ import {
   createRobotClient,
   GenericComponentClient,
   SensorClient,
+  SwitchClient,
 } from '@viamrobotics/sdk';
 import Cookies from 'js-cookie';
 import { reportRpcError } from '../lib/connectionHealth';
@@ -86,6 +87,16 @@ function matchGeneric(name, status, into) {
   }
 }
 
+// viam:zigbee2mqtt:switch plugs drive lights (e.g. the Christmas tree), so
+// they join lightNames; plugNames tells useLights to talk to them as switches.
+function matchSwitch(name, status, into) {
+  if (status?.kind !== 'switch') return;
+  if (!into.lightNames) into.lightNames = [];
+  into.lightNames.push(name);
+  if (!into.plugNames) into.plugNames = [];
+  into.plugNames.push(name);
+}
+
 function matchSensor(name, readings, into) {
   if (!readings || typeof readings !== 'object') return;
   if ('co2_ppm' in readings) {
@@ -100,6 +111,14 @@ function matchSensor(name, readings, into) {
 async function probeGeneric(c, name, timeoutMs) {
   return probeWithTimeout(
     () => new GenericComponentClient(c, name).doCommand({ command: 'status' }),
+    name,
+    timeoutMs,
+  );
+}
+
+async function probeSwitch(c, name, timeoutMs) {
+  return probeWithTimeout(
+    () => new SwitchClient(c, name).doCommand({ command: 'status' }),
     name,
     timeoutMs,
   );
@@ -132,6 +151,7 @@ async function detectFeaturePages(c, resources, timeoutMs = PROBE_TIMEOUT_MS) {
     airName: null,
     musicName: null,
     lightNames: [],
+    plugNames: [],
   };
   const pendingRetry = [];
 
@@ -157,6 +177,16 @@ async function detectFeaturePages(c, resources, timeoutMs = PROBE_TIMEOUT_MS) {
     }
   }));
 
+  // Switches from other modules reject the unknown `status` command; that's fine.
+  await Promise.all(switches.map(async r => {
+    try {
+      const status = await probeSwitch(c, r.name, timeoutMs);
+      matchSwitch(r.name, status, detected);
+    } catch (e) {
+      if (e?.isTimeout) pendingRetry.push({ kind: 'switch', name: r.name });
+    }
+  }));
+
   // Older thermostat versions don't expose bot_name; fall back only when unambiguous.
   if (!detected.acBotName && switches.length === 1) {
     detected.acBotName = switches[0].name;
@@ -165,8 +195,20 @@ async function detectFeaturePages(c, resources, timeoutMs = PROBE_TIMEOUT_MS) {
   return { detected, pendingRetry };
 }
 
+function mergeNames(prev, add) {
+  const seen = new Set(prev);
+  const merged = [...prev];
+  for (const n of add) {
+    if (n && !seen.has(n)) {
+      merged.push(n);
+      seen.add(n);
+    }
+  }
+  return merged;
+}
+
 function countPending(list) {
-  const out = { generic: 0, sensor: 0 };
+  const out = { generic: 0, sensor: 0, switch: 0 };
   for (const r of list) out[r.kind] = (out[r.kind] || 0) + 1;
   return out;
 }
@@ -190,6 +232,9 @@ function scheduleRetries(c, initialPending, applyDetected, onPendingChange, isCa
         } else if (entry.kind === 'sensor') {
           const readings = await probeSensor(c, entry.name, PROBE_TIMEOUT_MS);
           matchSensor(entry.name, readings, partial);
+        } else if (entry.kind === 'switch') {
+          const status = await probeSwitch(c, entry.name, PROBE_TIMEOUT_MS);
+          matchSwitch(entry.name, status, partial);
         }
         if (!isCancelled()) applyDetected(partial);
       } catch (e) {
@@ -227,9 +272,10 @@ export function useMachineConnection() {
   const [airName, setAirName] = useState(null);
   const [musicName, setMusicName] = useState(null);
   const [lightNames, setLightNames] = useState([]);
+  const [plugNames, setPlugNames] = useState([]);
   const [loading, setLoading] = useState(true);
   const [detectingFeatures, setDetectingFeatures] = useState(true);
-  const [pendingProbes, setPendingProbes] = useState({ generic: 0, sensor: 0 });
+  const [pendingProbes, setPendingProbes] = useState({ generic: 0, sensor: 0, switch: 0 });
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -263,17 +309,10 @@ export function useMachineConnection() {
       if (d.airName) setAirName(d.airName);
       if (d.musicName) setMusicName(d.musicName);
       if (Array.isArray(d.lightNames) && d.lightNames.length > 0) {
-        setLightNames((prev) => {
-          const seen = new Set(prev);
-          const merged = [...prev];
-          for (const n of d.lightNames) {
-            if (n && !seen.has(n)) {
-              merged.push(n);
-              seen.add(n);
-            }
-          }
-          return merged;
-        });
+        setLightNames((prev) => mergeNames(prev, d.lightNames));
+      }
+      if (Array.isArray(d.plugNames) && d.plugNames.length > 0) {
+        setPlugNames((prev) => mergeNames(prev, d.plugNames));
       }
     };
 
@@ -352,6 +391,7 @@ export function useMachineConnection() {
     airName,
     musicName,
     lightNames,
+    plugNames,
     loading,
     detectingFeatures,
     pendingProbes,
