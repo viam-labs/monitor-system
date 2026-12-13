@@ -3,7 +3,9 @@ import TimeSelect from '../../components/TimeSelect';
 import DayPicker, { summarizeDays } from '../../components/DayPicker';
 import CupsSelect from './CupsSelect';
 
-export default function ScheduleForm({ initial, submitLabel, saving, onSave, onCancel }) {
+export default function ScheduleForm({
+  initial, submitLabel, saving, onSave, onCancel, gramsPerCup,
+}) {
   const [name, setName] = useState(initial.name || '');
   const [time, setTime] = useState(initial.time || '07:00');
   const [cups, setCups] = useState(initial.cups ?? 1);
@@ -43,7 +45,13 @@ export default function ScheduleForm({ initial, submitLabel, saving, onSave, onC
         </label>
         <label className="automation-form__field">
           <span className="automation-form__label">Amount</span>
-          <CupsSelect value={cups} onChange={setCups} disabled={saving} ariaLabel="Cups" />
+          <CupsSelect
+            value={cups}
+            onChange={setCups}
+            disabled={saving}
+            ariaLabel="Cups"
+            gramsPerCup={gramsPerCup}
+          />
         </label>
       </div>
 

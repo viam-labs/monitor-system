@@ -1,7 +1,7 @@
 import React from 'react';
-import { CUP_OPTIONS, labelForCups } from './helpers';
+import { CUP_OPTIONS, labelForCupsWithGrams } from './helpers';
 
-export default function CupsSelect({ value, onChange, disabled, id, ariaLabel }) {
+export default function CupsSelect({ value, onChange, disabled, id, ariaLabel, gramsPerCup }) {
   return (
     <select
       id={id}
@@ -12,7 +12,7 @@ export default function CupsSelect({ value, onChange, disabled, id, ariaLabel })
       disabled={disabled}
     >
       {CUP_OPTIONS.map(v => (
-        <option key={v} value={v}>{labelForCups(v)}</option>
+        <option key={v} value={v}>{labelForCupsWithGrams(v, gramsPerCup)}</option>
       ))}
     </select>
   );

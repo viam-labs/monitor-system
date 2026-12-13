@@ -23,13 +23,50 @@ export function labelForCups(cups) {
   return `${whole}${fracLabel} cups`;
 }
 
-// ⅛-cup steps up to 2 cups, then ¼-cup steps up to 4 cups.
-export const CUP_OPTIONS = (() => {
-  const out = [];
-  for (let i = 1; i <= 16; i++) out.push(i * 0.125);
-  for (let i = 9; i <= 16; i++) out.push(i * 0.25);
-  return out;
-})();
+// PetSafe dispenses in ⅛-cup increments.
+export const FEED_STEP_CUPS = 0.125;
+export const FEED_MIN_CUPS = 0.125;
+export const FEED_MAX_CUPS = 4;
+export const FEED_FALLBACK_CUPS = 1;
+
+export const FEED_CONFIRM = {
+  title: 'Feed Zion',
+  hint: 'Dispensed over about 7 minutes.',
+  confirmLabel: 'Feed',
+};
+
+export const CUP_OPTIONS = Array.from(
+  { length: Math.round(FEED_MAX_CUPS / FEED_STEP_CUPS) },
+  (_, i) => (i + 1) * FEED_STEP_CUPS,
+);
+
+export function gramsForCups(cups, gramsPerCup) {
+  if (typeof cups !== 'number' || typeof gramsPerCup !== 'number' || gramsPerCup <= 0) {
+    return null;
+  }
+  return Math.round(cups * gramsPerCup);
+}
+
+export function labelForCupsWithGrams(cups, gramsPerCup) {
+  const label = labelForCups(cups);
+  const grams = gramsForCups(cups, gramsPerCup);
+  return grams == null ? label : `${label} · ≈${grams} g`;
+}
+
+export function feedAmount(defaultCups, gramsPerCup) {
+  return {
+    value: defaultCups ?? FEED_FALLBACK_CUPS,
+    unit: 'cups',
+    step: FEED_STEP_CUPS,
+    min: FEED_MIN_CUPS,
+    max: FEED_MAX_CUPS,
+    snapToStep: true,
+    detail: (cups) => {
+      const grams = gramsForCups(cups, gramsPerCup);
+      return grams == null ? null : `≈${grams} g`;
+    },
+  };
+}
 
 export function formatScheduleTime(hhmm) {
   if (!hhmm) return '';

@@ -39,7 +39,6 @@ export function useFeeder(client, feederName) {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [feeding, setFeeding] = useState(false);
   const [pausing, setPausing] = useState(false);
   const [mutating, setMutating] = useState(false);
   // Module doesn't expose schedule-pause state; track intent locally.
@@ -94,23 +93,6 @@ export function useFeeder(client, feederName) {
   }, [feederClient]);
 
   useEffect(() => { refreshHistory(); }, [refreshHistory]);
-
-  const feed = useCallback(
-    async (cups, slow) => {
-      if (!feederClient) return;
-      setFeeding(true);
-      setError(null);
-      try {
-        await feederClient.doCommand({ command: 'feed', cups, slow });
-        setLastFedAt(Date.now());
-      } catch (e) {
-        if (!handleRpcError(e)) setError(e.message || String(e));
-      } finally {
-        setFeeding(false);
-      }
-    },
-    [feederClient]
-  );
 
   const pauseSchedule = useCallback(
     async (paused) => {
@@ -174,9 +156,10 @@ export function useFeeder(client, feederName) {
     [runMutation]
   );
 
-  const feedNow = useCallback(async () => {
+  // feed_now (not feed) so custom amounts keep the module's 15-min guard.
+  const feedNow = useCallback(async (cups) => {
     // Seed lastFedAt locally — PetSafe + our 5-min cache lag fresh feedings.
-    await runMutation({ command: 'feed_now' });
+    await runMutation(cups == null ? { command: 'feed_now' } : { command: 'feed_now', cups });
     setLastFedAt(Date.now());
   }, [runMutation]);
 
@@ -203,12 +186,10 @@ export function useFeeder(client, feederName) {
     refreshHistory,
     loading,
     error,
-    feeding,
     pausing,
     mutating,
     schedulePaused,
     lastFedAt,
-    feed,
     refresh,
     pauseSchedule,
     addSchedule,
