@@ -217,6 +217,11 @@ export default function LightsPage() {
 
   const [activeIdx, setActiveIdx] = useState(0);
   const [addOpen, setAddOpen] = useState(false);
+  // Bulbs and plugs have different schedule forms, so drop an open one on switch.
+  const selectLight = (i) => {
+    setActiveIdx(i);
+    setAddOpen(false);
+  };
 
   const availability = {
     '/feeder': !!ctx.feederName,
@@ -330,7 +335,7 @@ export default function LightsPage() {
                       type="button"
                       key={n}
                       className={'lights-seg__item' + (i === idx ? ' lights-seg__item--on' : '')}
-                      onClick={() => setActiveIdx(i)}
+                      onClick={() => selectLight(i)}
                     >
                       {n}
                       {nOn && <em> · on</em>}
@@ -437,8 +442,8 @@ export default function LightsPage() {
                       className={'lights-other' + (unhealthy ? ' lights-other--dead' : '')}
                       role="button"
                       tabIndex={0}
-                      onClick={() => setActiveIdx(lightNames.indexOf(name))}
-                      onKeyDown={(e) => { if (e.key === 'Enter') setActiveIdx(lightNames.indexOf(name)); }}
+                      onClick={() => selectLight(lightNames.indexOf(name))}
+                      onKeyDown={(e) => { if (e.key === 'Enter') selectLight(lightNames.indexOf(name)); }}
                     >
                       <Lightbulb size={19} strokeWidth={1.6} className="lights-other__ic" />
                       <div className="lights-other__tx">

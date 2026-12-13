@@ -159,6 +159,18 @@ async function detectFeaturePages(c, resources, timeoutMs = PROBE_TIMEOUT_MS) {
   const sensors = resources.filter(r => r.subtype === 'sensor');
   const switches = resources.filter(r => r.subtype === 'switch');
 
+  // Switches from other modules reject the unknown `status` command; that's fine.
+  // Started first so they overlap the generic/sensor probes instead of adding a
+  // round trip; they only touch lightNames/plugNames, so ordering doesn't matter.
+  const switchProbes = Promise.all(switches.map(async r => {
+    try {
+      const status = await probeSwitch(c, r.name, timeoutMs);
+      matchSwitch(r.name, status, detected);
+    } catch (e) {
+      if (e?.isTimeout) pendingRetry.push({ kind: 'switch', name: r.name });
+    }
+  }));
+
   await Promise.all(generics.map(async r => {
     try {
       const status = await probeGeneric(c, r.name, timeoutMs);
@@ -177,15 +189,7 @@ async function detectFeaturePages(c, resources, timeoutMs = PROBE_TIMEOUT_MS) {
     }
   }));
 
-  // Switches from other modules reject the unknown `status` command; that's fine.
-  await Promise.all(switches.map(async r => {
-    try {
-      const status = await probeSwitch(c, r.name, timeoutMs);
-      matchSwitch(r.name, status, detected);
-    } catch (e) {
-      if (e?.isTimeout) pendingRetry.push({ kind: 'switch', name: r.name });
-    }
-  }));
+  await switchProbes;
 
   // Older thermostat versions don't expose bot_name; fall back only when unambiguous.
   if (!detected.acBotName && switches.length === 1) {
