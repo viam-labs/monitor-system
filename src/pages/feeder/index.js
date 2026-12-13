@@ -3,6 +3,7 @@ import { useOutletContext, useNavigate } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import TopNav from '../../components/TopNav';
 import BottomTabBar from '../../components/BottomTabBar';
+import ConfirmModal from '../../components/ConfirmModal';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { PAGE_CAMERAS } from '../../appConfig';
 import { formatTime } from '../../lib/format';
@@ -10,10 +11,12 @@ import { summarizeDays } from '../../components/DayPicker';
 import ScheduleForm from './ScheduleForm';
 import VacationForm from './VacationForm';
 import {
+  FEED_CONFIRM,
   extractLastFedTimestamp,
+  feedAmount,
   formatScheduleTime,
   formatVacationUntil,
-  labelForCups,
+  labelForCupsWithGrams,
 } from './helpers';
 import './Feeder.css';
 
@@ -52,11 +55,12 @@ function CamPreview({ cameras, streams, name }) {
   );
 }
 
-function ScheduleRow({ schedule, busy, onSave, onDelete, onToggleEnabled }) {
+function ScheduleRow({ schedule, busy, gramsPerCup, onSave, onDelete, onToggleEnabled }) {
   const [expanded, setExpanded] = useState(false);
   const enabled = schedule.enabled !== false;
   const days = summarizeDays(schedule.days_of_week);
-  const summary = `${formatScheduleTime(schedule.time)} · ${labelForCups(schedule.cups)}${days ? ` · ${days}` : ''}`;
+  const amount = labelForCupsWithGrams(schedule.cups, gramsPerCup);
+  const summary = `${formatScheduleTime(schedule.time)} · ${amount}${days ? ` · ${days}` : ''}`;
   const skipping = !!schedule.skip_next_fire;
   return (
     <>
@@ -92,6 +96,7 @@ function ScheduleRow({ schedule, busy, onSave, onDelete, onToggleEnabled }) {
             submitLabel="Save"
             saving={busy}
             onSave={onSave}
+            gramsPerCup={gramsPerCup}
           />
           <div style={{ marginTop: 12, textAlign: 'right' }}>
             <button
@@ -125,10 +130,12 @@ export default function FeederPage() {
   const feederStillProbing = !feederName && pendingProbes && pendingProbes.generic > 0;
   const {
     status, schedules, lastFeeding, history,
-    loading, error, feeding, pausing, mutating, lastFedAt,
+    loading, error, pausing, mutating, lastFedAt,
   } = feeder;
 
   const target = status?.target_meal_cups ?? null;
+  const gramsPerCup = status?.grams_per_cup ?? null;
+  const [feedOpen, setFeedOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [vacationOpen, setVacationOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
@@ -234,16 +241,12 @@ export default function FeederPage() {
   const lastFedTs = extractLastFedTimestamp(lastFeeding, lastFedAt);
   const lastFedLine = lastFedTs ? `Last fed at ${formatTime(lastFedTs)}` : null;
 
-  const feedNowCups = nextScheduled?.cups ?? target;
-  const feedNowLabel = feedNowCups != null
-    ? `Feed ${labelForCups(feedNowCups)} now`
-    : 'Feed now';
-  const canFeedNow = !!(nextScheduled || target != null);
-
   const ledeParts = [];
   if (nextScheduled) {
     ledeParts.push(`next meal ${formatScheduleTime(nextScheduled.time)}`);
-    if (typeof nextScheduled.cups === 'number') ledeParts.push(labelForCups(nextScheduled.cups));
+    if (typeof nextScheduled.cups === 'number') {
+      ledeParts.push(labelForCupsWithGrams(nextScheduled.cups, gramsPerCup));
+    }
   }
   if (typeof status?.hopper_cups === 'number') {
     ledeParts.push(`hopper ${status.hopper_cups} cups`);
@@ -274,9 +277,8 @@ export default function FeederPage() {
   const handleToggleEnabled = async (id, enabled) => {
     try { await feeder.setScheduleEnabled(id, enabled); } catch { /* surfaced */ }
   };
-  const handleFeedNow = async () => {
-    if (!canFeedNow) return;
-    try { await feeder.feedNow(); feeder.refreshHistory?.(); } catch { /* surfaced */ }
+  const handleFeedNow = async (cups) => {
+    try { await feeder.feedNow(cups); feeder.refreshHistory?.(); } catch { /* surfaced */ }
   };
   const handleSkipNext = async () => {
     if (!nextScheduled) return;
@@ -355,10 +357,10 @@ export default function FeederPage() {
                 <button
                   type="button"
                   className="feeder__primary"
-                  onClick={handleFeedNow}
-                  disabled={feeding || mutating || !canFeedNow}
+                  onClick={() => setFeedOpen(true)}
+                  disabled={mutating}
                 >
-                  {feeding || mutating ? 'Feeding…' : feedNowLabel}
+                  {mutating ? 'Feeding…' : 'Feed now'}
                 </button>
                 {lastFedLine && <p className="feeder__hint">{lastFedLine}</p>}
               </div>
@@ -374,6 +376,7 @@ export default function FeederPage() {
                     key={s.id || s.time}
                     schedule={s}
                     busy={mutating}
+                    gramsPerCup={gramsPerCup}
                     onSave={handleModify}
                     onDelete={handleDelete}
                     onToggleEnabled={handleToggleEnabled}
@@ -387,6 +390,7 @@ export default function FeederPage() {
                       saving={mutating}
                       onSave={handleAdd}
                       onCancel={() => setAddOpen(false)}
+                      gramsPerCup={gramsPerCup}
                     />
                   </div>
                 ) : (
@@ -541,7 +545,9 @@ export default function FeederPage() {
                   recent.map((h, i) => {
                     const ms = h.at ? Date.parse(h.at) : NaN;
                     const when = Number.isNaN(ms) ? h.at : fmtDateTime(ms);
-                    const cups = typeof h.cups === 'number' ? labelForCups(h.cups) : '';
+                    const cups = typeof h.cups === 'number'
+                      ? labelForCupsWithGrams(h.cups, gramsPerCup)
+                      : '';
                     return (
                       <div key={`${h.at}-${i}`} className="feeder-row">
                         <div className="feeder-row__tx">
@@ -579,6 +585,15 @@ export default function FeederPage() {
         </div>
       </div>
       <BottomTabBar />
+      {feedOpen && (
+        <ConfirmModal
+          {...FEED_CONFIRM}
+          amount={feedAmount(target ?? nextScheduled?.cups, gramsPerCup)}
+          busy={mutating}
+          onConfirm={handleFeedNow}
+          onClose={() => setFeedOpen(false)}
+        />
+      )}
     </div>
   );
 }

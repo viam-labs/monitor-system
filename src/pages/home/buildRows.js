@@ -1,4 +1,5 @@
 import { formatRelative } from '../../lib/format';
+import { FEED_CONFIRM, feedAmount } from '../feeder/helpers';
 import {
   celsiusToF,
   pickHumidity,
@@ -9,11 +10,6 @@ const WATER_DEFAULT_ML = 100;
 const WATER_STEP_ML = 50;
 const WATER_MIN_ML = 50;
 const WATER_MAX_ML = 500;
-
-const FEED_STEP_CUPS = 0.25;
-const FEED_MIN_CUPS = 0.25;
-const FEED_MAX_CUPS = 3;
-const FEED_FALLBACK_CUPS = 1;
 
 function nextScheduled(schedules) {
   if (!schedules || schedules.length === 0) return null;
@@ -47,7 +43,6 @@ function fmtTime(date) {
 
 function feederRow({ feeder }, navigate, mobile) {
   const next = nextScheduled(feeder?.schedules);
-  const feedCups = next?.cups ?? feeder?.status?.target_meal_cups ?? null;
   let subtitle = null;
   if (next) {
     const timeStr = fmtTime(next.fireAt);
@@ -61,8 +56,8 @@ function feederRow({ feeder }, navigate, mobile) {
   } else if (feeder?.lastFedAt) {
     subtitle = `fed ${formatRelative(feeder.lastFedAt)}`;
   }
-  const canFeed = !!feeder?.feed;
-  const defaultCups = feedCups ?? FEED_FALLBACK_CUPS;
+  const canFeed = !!feeder?.feedNow;
+  const status = feeder?.status;
   return {
     key: 'feeder',
     icon: 'feeder',
@@ -70,19 +65,13 @@ function feederRow({ feeder }, navigate, mobile) {
     subtitle,
     action: canFeed ? {
       label: 'Feed',
-      disabled: feeder.feeding || feeder.mutating,
+      disabled: feeder.mutating,
       confirm: {
-        title: 'Feed Zion',
-        amount: {
-          value: defaultCups,
-          unit: 'cups',
-          step: FEED_STEP_CUPS,
-          min: FEED_MIN_CUPS,
-          max: FEED_MAX_CUPS,
+        ...FEED_CONFIRM,
+        amount: feedAmount(status?.target_meal_cups ?? next?.cups, status?.grams_per_cup),
+        onConfirm: async (cups) => {
+          try { await feeder.feedNow(cups); } catch { /* surfaced via feeder.error */ }
         },
-        hint: 'Dispensed over about 7 minutes.',
-        confirmLabel: 'Feed',
-        onConfirm: (cups) => feeder.feed(cups),
       },
     } : null,
     onClick: () => navigate('/feeder'),
