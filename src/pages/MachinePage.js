@@ -77,7 +77,7 @@ function MachinePage() {
   const bark = useBark(connection.client, connection.barkName);
   const air = useAir(connection.client, connection.airName);
   const music = useMusic(connection.client, connection.musicName);
-  const lights = useLights(connection.client, connection.lightNames);
+  const lights = useLights(connection.client, connection.lightNames, connection.plugNames);
   const machineInfo = useMachineInfo();
   // Hoisted so all camera streams open once and stay warm across
   // route changes. Previously each page (CameraViewer, WatererPage's
@@ -139,7 +139,8 @@ function MachinePage() {
             showMusic={!!connection.musicName}
             musicLoading={!connection.musicName && connection.pendingProbes.generic > 0}
             showLights={connection.lightNames.length > 0}
-            lightsLoading={connection.lightNames.length === 0 && connection.pendingProbes.generic > 0}
+            lightsLoading={connection.lightNames.length === 0
+              && (connection.pendingProbes.generic > 0 || connection.pendingProbes.switch > 0)}
             systemAlert={machineInfo.offlineCount > 0}
           />
         </>

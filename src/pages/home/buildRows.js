@@ -230,7 +230,7 @@ function airRow({ air }, navigate) {
 }
 
 function lightsRow({ lights }, navigate, mobile) {
-  const names = lights?.names || [];
+  const names = (lights?.names || []).filter((n) => !lights.plugs?.has(n));
   if (names.length === 0) return null;
   const primary = lights.bulbs[names[0]];
   const health = primary?.health;
@@ -270,6 +270,33 @@ function lightsRow({ lights }, navigate, mobile) {
     hideChevron: mobile,
     onClick: () => navigate('/lights'),
   };
+}
+
+// One row per smart plug (e.g. "christmas-tree" → "Christmas tree").
+function plugRows({ lights }, navigate, mobile) {
+  return (lights?.names || []).filter((n) => lights.plugs?.has(n)).map((name) => {
+    const plug = lights.bulbs[name];
+    const state = plug?.readings?.state;
+    const offline = plug?.mqtt_connected === false;
+    const label = name.replace(/[-_]+/g, ' ');
+    let subtitle = 'loading…';
+    if (offline) subtitle = 'broker offline';
+    else if (state) subtitle = state === 'ON' ? 'on' : 'off';
+    return {
+      key: `plug:${name}`,
+      icon: 'lights',
+      name: label.charAt(0).toUpperCase() + label.slice(1),
+      subtitle,
+      dead: offline,
+      toggle: state ? {
+        on: state === 'ON',
+        disabled: !!lights.busy?.[name] || offline,
+        onChange: (v) => lights.setBulb(name, { on: v }),
+      } : null,
+      hideChevron: mobile,
+      onClick: () => navigate('/lights'),
+    };
+  });
 }
 
 function musicRow({ music }, navigate, mobile) {
@@ -331,6 +358,7 @@ export function buildRows(ctx, navigate, mobile = false) {
   if (ctx.curtainName) rows.push(curtainRow(ctx, navigate, mobile));
   const lightsR = lightsRow(ctx, navigate, mobile);
   if (lightsR) rows.push(lightsR);
+  rows.push(...plugRows(ctx, navigate, mobile));
   if (ctx.inventoryName && ctx.inventoryStateSensorName) {
     rows.push(inventoryRow(ctx, navigate, mobile));
   }
